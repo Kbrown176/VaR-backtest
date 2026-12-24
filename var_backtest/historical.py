@@ -1,0 +1,20 @@
+import numpy as np
+
+
+def historical_var(returns, level=0.99):
+    """One-day VaR read off the empirical distribution of past returns.
+
+    VaR is reported as a positive loss: 0.02 means a 2% loss is exceeded
+    with probability 1 - level.
+
+    The quantile sits at position level * (n + 1) in the sorted losses. For
+    independent draws from any continuous distribution, the next loss then
+    exceeds it with probability exactly 1 - level (when that position is a
+    whole number). NumPy's default rule sits slightly further in, which
+    would build a small excess of violations into the backtest.
+    """
+    losses = -np.asarray(returns, dtype=float)
+    n = len(losses)
+    if (n + 1) * (1 - level) < 1 - 1e-9:
+        raise ValueError(f"{n} returns are too few to estimate a {level:.1%} quantile")
+    return float(np.quantile(losses, level, method="weibull"))
