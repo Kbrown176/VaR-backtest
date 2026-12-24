@@ -1,0 +1,49 @@
+import numpy as np
+import pytest
+
+from var_backtest.parametric import ewma_var, ewma_volatility, normal_var
+
+
+def test_normal_var_known_value():
+    # Mean 0 and sample standard deviation exactly 1, so VaR is the z-score
+    returns = np.array([-1.0, 0.0, 1.0])
+    assert normal_var(returns, 0.99) == pytest.approx(2.326348, abs=1e-6)
+    assert normal_var(returns, 0.95) == pytest.approx(1.644854, abs=1e-6)
+
+
+def test_normal_var_scales_with_position_and_shifts_with_mean():
+    returns = np.random.default_rng(0).normal(size=500)
+    var = normal_var(returns)
+    assert normal_var(3 * returns) == pytest.approx(3 * var)
+    assert normal_var(returns + 0.5) == pytest.approx(var - 0.5)
+
+
+def test_ewma_matches_the_riskmetrics_recursion():
+    # Over a long window the starting value no longer matters, so the
+    # weighted sum must agree with s2 = decay * s2 + (1 - decay) * r^2
+    returns = np.random.default_rng(1).normal(scale=0.01, size=1000)
+    variance = returns[0] ** 2
+    for r in returns[1:]:
+        variance = 0.94 * variance + 0.06 * r**2
+    assert ewma_volatility(returns, 0.94) == pytest.approx(np.sqrt(variance))
+
+
+def test_ewma_of_constant_size_moves_is_that_size():
+    returns = 0.02 * np.array([1, -1, 1, 1, -1])
+    assert ewma_volatility(returns) == pytest.approx(0.02)
+    assert ewma_var(returns, 0.99) == pytest.approx(0.02 * 2.326348, abs=1e-7)
+
+
+def test_ewma_reacts_faster_than_equal_weights_when_volatility_jumps():
+    rng = np.random.default_rng(2)
+    calm, stressed = rng.normal(scale=0.005, size=480), rng.normal(scale=0.03, size=20)
+    calm_then_stressed = np.concatenate([calm, stressed])
+    stressed_then_calm = np.concatenate([stressed, calm])
+    assert ewma_var(calm_then_stressed) > 2 * normal_var(calm_then_stressed)
+    assert ewma_var(stressed_then_calm) < normal_var(stressed_then_calm)
+
+
+@pytest.mark.parametrize("decay", [0, 1, 1.5])
+def test_bad_decay_raises(decay):
+    with pytest.raises(ValueError):
+        ewma_volatility([0.01, -0.01], decay)
