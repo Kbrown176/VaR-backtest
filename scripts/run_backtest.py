@@ -5,6 +5,7 @@ Run from the repository root with: python -m scripts.run_backtest
 
 import pandas as pd
 
+from var_backtest.coverage import conditional_coverage_test, independence_test, kupiec_test
 from var_backtest.data import load_prices, portfolio_returns, simple_returns
 from var_backtest.models import MODELS
 from var_backtest.rolling import rolling_forecast, violations
@@ -22,8 +23,15 @@ VAR_LEVELS = (0.95, 0.99)
 ES_LEVEL = 0.975  # The level Basel uses for Expected Shortfall
 
 
+def format_p(p_value):
+    return "<0.001" if p_value < 0.001 else f"{p_value:.3f}"
+
+
 def summarise_var(returns, models, window, levels):
-    """Violation counts against the number each model should have produced."""
+    """Violation counts against the number promised, with p-values.
+
+    A p-value below 0.05 is the usual threshold for rejecting a model.
+    """
     rows = []
     for level in levels:
         for name, model in models.items():
@@ -38,6 +46,9 @@ def summarise_var(returns, models, window, levels):
                     "Violations": int(hits.sum()),
                     "Rate": f"{hits.mean():.2%}",
                     "Average VaR": f"{var.mean():.2%}",
+                    "Kupiec p": format_p(kupiec_test(hits, level).p_value),
+                    "Independence p": format_p(independence_test(hits).p_value),
+                    "Combined p": format_p(conditional_coverage_test(hits, level).p_value),
                 }
             )
     return pd.DataFrame(rows)
