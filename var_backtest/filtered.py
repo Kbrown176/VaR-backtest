@@ -1,7 +1,7 @@
 import numpy as np
 
 from var_backtest.garch import fit_garch, garch_variance
-from var_backtest.historical import historical_var
+from var_backtest.historical import historical_es, historical_var
 
 
 def filtered_returns(returns, params=None):
@@ -27,3 +27,8 @@ def filtered_historical_var(returns, level=0.99, params=None):
     GARCH parameters are estimated from the returns if not given.
     """
     return historical_var(filtered_returns(returns, params), level)
+
+
+def filtered_historical_es(returns, level=0.99, params=None):
+    """One-day Expected Shortfall from filtered historical simulation."""
+    return historical_es(filtered_returns(returns, params), level)

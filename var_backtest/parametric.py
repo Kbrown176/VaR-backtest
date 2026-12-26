@@ -18,6 +18,19 @@ def normal_var(returns, level=0.99):
     return float(norm.ppf(level) * returns.std(ddof=1) - returns.mean())
 
 
+def normal_es(returns, level=0.99):
+    """One-day Expected Shortfall under the same assumptions as normal_var."""
+    returns = np.asarray(returns, dtype=float)
+    if len(returns) < 2:
+        raise ValueError("At least two returns are needed to estimate volatility")
+    return float(_normal_tail_mean(level) * returns.std(ddof=1) - returns.mean())
+
+
+def _normal_tail_mean(level):
+    # Average of a standard normal over its worst 1 - level of outcomes
+    return norm.pdf(norm.ppf(level)) / (1 - level)
+
+
 def fit_degrees_of_freedom(returns):
     """Degrees of freedom of a Student-t matched to the returns' mean and variance.
 
@@ -56,6 +69,17 @@ def student_t_var(returns, level=0.99, df=None):
     return float(student_t.ppf(level, df) * scale - returns.mean())
 
 
+def student_t_es(returns, level=0.99, df=None):
+    """One-day Expected Shortfall under the same assumptions as student_t_var."""
+    returns = np.asarray(returns, dtype=float)
+    if df is None:
+        df = fit_degrees_of_freedom(returns)
+    quantile = student_t.ppf(level, df)
+    tail_mean = student_t.pdf(quantile, df) / (1 - level) * (df + quantile**2) / (df - 1)
+    scale = returns.std(ddof=1) * np.sqrt((df - 2) / df)
+    return float(tail_mean * scale - returns.mean())
+
+
 def ewma_volatility(returns, decay=0.94):
     """Volatility forecast for the next day, weighting recent returns most.
 
@@ -76,3 +100,8 @@ def ewma_volatility(returns, decay=0.94):
 def ewma_var(returns, level=0.99, decay=0.94):
     """One-day VaR from a zero-mean normal with EWMA volatility."""
     return float(norm.ppf(level) * ewma_volatility(returns, decay))
+
+
+def ewma_es(returns, level=0.99, decay=0.94):
+    """One-day Expected Shortfall under the same assumptions as ewma_var."""
+    return float(_normal_tail_mean(level) * ewma_volatility(returns, decay))
