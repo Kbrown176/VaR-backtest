@@ -8,7 +8,7 @@ import pandas as pd
 from var_backtest.data import load_prices, portfolio_returns, simple_returns
 from var_backtest.historical import historical_var
 from var_backtest.parametric import ewma_var, normal_var
-from var_backtest.rolling import rolling_var, violations
+from var_backtest.rolling import rolling_forecast, violations
 
 WEIGHTS = {
     "SPY": 0.40,  # US equities
@@ -32,7 +32,7 @@ def summarise(returns, models, window, levels):
     rows = []
     for level in levels:
         for name, model in models.items():
-            var = rolling_var(returns, model, window, level)
+            var = rolling_forecast(returns, model, window, level)
             hits = violations(returns, var)
             rows.append(
                 {
