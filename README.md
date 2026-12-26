@@ -10,26 +10,49 @@ This project is in progress. The [roadmap](#roadmap) shows what is done and what
 
 The portfolio is 40% US equities (SPY), 20% other developed equities (EFA), 25% US Treasuries (IEF), 10% gold (GLD) and 5% commodities (DBC), rebalanced daily. Each forecast uses the previous 500 trading days. The first forecast is for February 2008 and the last is for 30 November 2026, which gives 4,720 forecasts.
 
-| Level | Model | Expected violations | Actual violations | Rate |
-| --- | --- | ---: | ---: | ---: |
-| 95% | Historical | 236.0 | 238 | 5.04% |
-| 95% | Normal | 236.0 | 243 | 5.15% |
-| 95% | EWMA | 236.0 | 267 | 5.66% |
-| 99% | Historical | 47.2 | 63 | 1.33% |
-| 99% | Normal | 47.2 | 104 | 2.20% |
-| 99% | EWMA | 47.2 | 103 | 2.18% |
+### Value at Risk
 
-At 95% the three models look similar. At 99% the two that assume a normal distribution are exceeded more than twice as often as they should be, because daily returns have far more extreme moves than a normal distribution allows.
+| Model | 95% violations (236 expected) | Rate | 99% violations (47 expected) | Rate |
+| --- | ---: | ---: | ---: | ---: |
+| Historical | 238 | 5.04% | 63 | 1.33% |
+| Normal | 243 | 5.15% | 104 | 2.20% |
+| Student-t | 303 | 6.42% | 84 | 1.78% |
+| EWMA | 267 | 5.66% | 103 | 2.18% |
+| Filtered historical | 238 | 5.04% | 50 | 1.06% |
 
-The historical model's total is closer, but its violations come in clusters: 15 of the 63 fall in 2008 and 9 in 2020, while seven of the other years have none. Counting violations does not catch that, which is why the independence tests are next.
+At 99% the normal and EWMA models are exceeded more than twice as often as they should be, because daily returns have far more extreme moves than a normal distribution allows.
+
+Fat tails alone do not fix this. The Student-t improves the 99% count but makes the 95% count worse: with the volatility held fixed, a fatter tail has to be paid for by a thinner middle, which lowers VaR closer in. It also still reacts slowly, with 20 of its 84 violations at 99% falling in 2008.
+
+Filtered historical simulation handles both problems. It has 3 violations in 2008, where plain historical simulation has 15, and never more than 6 in a year. The result does not hinge on the settings: windows of 250, 500 and 1,000 days and refits every 5, 21 and 63 days all give violation rates between 1.04% and 1.11%.
+
+### Expected Shortfall
+
+VaR says how often a loss is exceeded, not how bad it is when that happens. Expected Shortfall (ES) forecasts the average loss on those days. The table takes the days when each model's 97.5% VaR was exceeded and compares the actual average loss with the ES forecast. A ratio above 1 means losses were worse than forecast.
+
+| Model | Violations (118 expected) | Average loss | Average ES | Loss / ES |
+| --- | ---: | ---: | ---: | ---: |
+| Historical | 130 | 2.13% | 1.96% | 1.09 |
+| Normal | 156 | 1.97% | 1.45% | 1.36 |
+| Student-t | 166 | 1.96% | 1.78% | 1.10 |
+| EWMA | 161 | 1.67% | 1.43% | 1.17 |
+| Filtered historical | 119 | 1.78% | 1.74% | 1.02 |
+
+These are raw comparisons. Whether the differences are statistically significant is what the Kupiec, Christoffersen and ES tests on the roadmap are for.
 
 ## Models
 
-All VaR figures are positive losses, as a fraction of portfolio value.
+All VaR and ES figures are positive losses, as a fraction of portfolio value.
 
 - **Historical simulation** takes the quantile of the last 500 losses. It assumes no distribution, but it reacts slowly to changes in volatility.
 - **Normal** uses the mean and standard deviation of the last 500 returns.
-- **EWMA** also assumes a normal distribution, with a RiskMetrics volatility estimate (decay 0.94) that gives recent days the most weight.
+- **Student-t** keeps the same mean and standard deviation but has fatter tails, with the degrees of freedom estimated by maximum likelihood.
+- **EWMA** assumes a normal distribution with a RiskMetrics volatility estimate (decay 0.94) that gives recent days the most weight.
+- **Filtered historical simulation** fits a GARCH(1,1) model,
+
+$$\sigma_t^2 = \omega + \alpha\, r_{t-1}^2 + \beta\, \sigma_{t-1}^2,$$
+
+divides each past return by its own volatility, multiplies it by tomorrow's forecast, and then applies historical simulation. GARCH handles changing volatility and the data supplies the shape of the tail. The parameters are re-estimated every 21 days and the volatility is updated daily.
 
 ## Running it
 
@@ -44,16 +67,16 @@ Prices come from Yahoo Finance and are cached in `data/` after the first run. To
 python -m pytest
 ```
 
-The tests include a look-ahead check: a crash is inserted on one day, and every forecast up to and including that day must stay exactly the same.
+The tests include a look-ahead check: a crash is inserted on one day, and every forecast up to and including that day must stay exactly the same. The closed-form ES formulas are checked against numerical integration, and the GARCH estimates against simulated data with known parameters.
 
 ## Roadmap
 
 - [x] Price data and portfolio returns
 - [x] Historical, normal and EWMA VaR
 - [x] Rolling out-of-sample forecasts
-- [ ] Student-t VaR
-- [ ] GARCH(1,1) and filtered historical simulation
-- [ ] Expected Shortfall
+- [x] Student-t VaR
+- [x] GARCH(1,1) and filtered historical simulation
+- [x] Expected Shortfall
 - [ ] Kupiec and Christoffersen tests
 - [ ] Expected Shortfall backtest
 - [ ] Charts and full write-up
