@@ -1,4 +1,4 @@
-"""Count VaR violations for each model on a multi-asset ETF portfolio.
+"""Backtest VaR and Expected Shortfall models on a multi-asset ETF portfolio.
 
 Run from the repository root with: python -m scripts.run_backtest
 """
@@ -6,8 +6,7 @@ Run from the repository root with: python -m scripts.run_backtest
 import pandas as pd
 
 from var_backtest.data import load_prices, portfolio_returns, simple_returns
-from var_backtest.historical import historical_var
-from var_backtest.parametric import ewma_var, normal_var
+from var_backtest.models import MODELS
 from var_backtest.rolling import rolling_forecast, violations
 
 WEIGHTS = {
@@ -19,20 +18,16 @@ WEIGHTS = {
 }
 START, END = "2006-03-01", "2026-12-01"
 WINDOW = 500
-LEVELS = (0.95, 0.99)
-MODELS = {
-    "Historical": historical_var,
-    "Normal": normal_var,
-    "EWMA": ewma_var,
-}
+VAR_LEVELS = (0.95, 0.99)
+ES_LEVEL = 0.975  # The level Basel uses for Expected Shortfall
 
 
-def summarise(returns, models, window, levels):
+def summarise_var(returns, models, window, levels):
     """Violation counts against the number each model should have produced."""
     rows = []
     for level in levels:
         for name, model in models.items():
-            var = rolling_forecast(returns, model, window, level)
+            var = rolling_forecast(returns, model.var, window, level, fit=model.fit)
             hits = violations(returns, var)
             rows.append(
                 {
@@ -48,11 +43,35 @@ def summarise(returns, models, window, levels):
     return pd.DataFrame(rows)
 
 
+def summarise_es(returns, models, window, level):
+    """Average loss on violation days against the ES forecast for those days."""
+    rows = []
+    for name, model in models.items():
+        var = rolling_forecast(returns, model.var, window, level, fit=model.fit)
+        es = rolling_forecast(returns, model.es, window, level, fit=model.fit)
+        hits = violations(returns, var)
+        actual, forecast = -returns.loc[var.index][hits].mean(), es[hits].mean()
+        rows.append(
+            {
+                "Level": f"{level:.1%}",
+                "Model": name,
+                "Violations": int(hits.sum()),
+                "Average loss": f"{actual:.2%}",
+                "Average ES": f"{forecast:.2%}",
+                "Loss / ES": f"{actual / forecast:.2f}",
+            }
+        )
+    return pd.DataFrame(rows)
+
+
 def main():
     prices = load_prices(WEIGHTS, START, END)
     returns = portfolio_returns(simple_returns(prices), WEIGHTS)
     print(f"Portfolio returns from {returns.index[0]:%d %b %Y} to {returns.index[-1]:%d %b %Y}")
-    print(summarise(returns, MODELS, WINDOW, LEVELS).to_string(index=False))
+    print("\nValue at Risk")
+    print(summarise_var(returns, MODELS, WINDOW, VAR_LEVELS).to_string(index=False))
+    print("\nExpected Shortfall on days when VaR was exceeded")
+    print(summarise_es(returns, MODELS, WINDOW, ES_LEVEL).to_string(index=False))
 
 
 if __name__ == "__main__":
