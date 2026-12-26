@@ -1,7 +1,13 @@
 import numpy as np
 import pytest
 
-from var_backtest.parametric import ewma_var, ewma_volatility, normal_var
+from var_backtest.parametric import (
+    ewma_var,
+    ewma_volatility,
+    fit_degrees_of_freedom,
+    normal_var,
+    student_t_var,
+)
 
 
 def test_normal_var_known_value():
@@ -16,6 +22,37 @@ def test_normal_var_scales_with_position_and_shifts_with_mean():
     var = normal_var(returns)
     assert normal_var(3 * returns) == pytest.approx(3 * var)
     assert normal_var(returns + 0.5) == pytest.approx(var - 0.5)
+
+
+def test_student_t_var_known_value():
+    # t quantile 3.746947 with 4 degrees of freedom, times sqrt(2 / 4) to give
+    # the distribution the sample's standard deviation of 1
+    returns = np.array([-1.0, 0.0, 1.0])
+    assert student_t_var(returns, 0.99, df=4) == pytest.approx(3.746947 * np.sqrt(0.5), abs=1e-6)
+
+
+def test_fat_tails_raise_var_far_out_but_lower_it_closer_in():
+    # With the volatility fixed, fatter tails must be paid for by a thinner
+    # middle, so the ordering against the normal flips between levels
+    returns = np.random.default_rng(3).normal(size=500)
+    assert student_t_var(returns, 0.99, df=4) > normal_var(returns, 0.99)
+    assert student_t_var(returns, 0.95, df=4) < normal_var(returns, 0.95)
+
+
+def test_student_t_approaches_normal_as_df_grows():
+    returns = np.random.default_rng(4).normal(size=500)
+    assert student_t_var(returns, 0.99, df=1e6) == pytest.approx(normal_var(returns), rel=1e-4)
+
+
+@pytest.mark.parametrize("df", [5, 10])
+def test_degrees_of_freedom_are_recovered(df):
+    returns = 0.01 * np.random.default_rng(5).standard_t(df, size=100_000)
+    assert fit_degrees_of_freedom(returns) == pytest.approx(df, rel=0.1)
+
+
+def test_normal_returns_give_many_degrees_of_freedom():
+    returns = np.random.default_rng(6).normal(size=100_000)
+    assert fit_degrees_of_freedom(returns) > 50
 
 
 def test_ewma_matches_the_riskmetrics_recursion():

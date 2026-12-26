@@ -1,5 +1,8 @@
 import numpy as np
+from scipy.optimize import minimize_scalar
+from scipy.special import gammaln
 from scipy.stats import norm
+from scipy.stats import t as student_t
 
 
 def normal_var(returns, level=0.99):
@@ -13,6 +16,44 @@ def normal_var(returns, level=0.99):
     if len(returns) < 2:
         raise ValueError("At least two returns are needed to estimate volatility")
     return float(norm.ppf(level) * returns.std(ddof=1) - returns.mean())
+
+
+def fit_degrees_of_freedom(returns):
+    """Degrees of freedom of a Student-t matched to the returns' mean and variance.
+
+    The returns are standardised with their sample mean and standard
+    deviation, then the degrees of freedom maximise the likelihood of a
+    Student-t scaled to unit variance. Few degrees of freedom mean fat tails;
+    200, the upper limit, is indistinguishable from a normal here.
+    """
+    returns = np.asarray(returns, dtype=float)
+    if len(returns) < 2:
+        raise ValueError("At least two returns are needed to fit a Student-t")
+    squared = ((returns - returns.mean()) / returns.std(ddof=1)) ** 2
+
+    def negative_log_likelihood(inverse_df):
+        df = 1 / inverse_df
+        constant = gammaln((df + 1) / 2) - gammaln(df / 2) - 0.5 * np.log(np.pi * (df - 2))
+        return -np.sum(constant - (df + 1) / 2 * np.log1p(squared / (df - 2)))
+
+    # Searching over 1/df spreads the range evenly between fat and thin tails.
+    # The variance only exists above 2 degrees of freedom.
+    bounds = (1 / 200, 1 / 2.05)
+    return float(1 / minimize_scalar(negative_log_likelihood, bounds=bounds, method="bounded").x)
+
+
+def student_t_var(returns, level=0.99, df=None):
+    """One-day VaR assuming returns are independent draws from one Student-t.
+
+    Has the same mean and volatility as normal_var, so the two differ only
+    in the shape of the tail. df is estimated from the returns if not given.
+    """
+    returns = np.asarray(returns, dtype=float)
+    if df is None:
+        df = fit_degrees_of_freedom(returns)
+    # A standard Student-t has variance df / (df - 2), so rescale it to 1
+    scale = returns.std(ddof=1) * np.sqrt((df - 2) / df)
+    return float(student_t.ppf(level, df) * scale - returns.mean())
 
 
 def ewma_volatility(returns, decay=0.94):
