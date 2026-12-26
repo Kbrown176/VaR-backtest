@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from var_backtest.coverage import kupiec_test
+from var_backtest.coverage import conditional_coverage_test, independence_test, kupiec_test
 
 
 def make_hits(count, days):
@@ -57,3 +57,55 @@ def test_kupiec_ignores_the_order_of_violations():
 def test_no_days_raises():
     with pytest.raises(ValueError):
         kupiec_test([])
+
+
+def test_independence_matches_the_formula_written_out():
+    # Transitions: calm-calm 3, calm-hit 2, hit-calm 2, hit-hit 1
+    hits = [0, 0, 1, 1, 0, 0, 0, 1, 0]
+    separate = 3 * np.log(3 / 5) + 2 * np.log(2 / 5) + 2 * np.log(2 / 3) + np.log(1 / 3)
+    same = 5 * np.log(5 / 8) + 3 * np.log(3 / 8)
+    assert independence_test(hits).statistic == pytest.approx(2 * (separate - same))
+
+
+def test_independence_catches_clustering_that_kupiec_cannot():
+    # Exactly the promised 50 violations in 1,000 days, but in runs of five
+    clustered = np.zeros(1000, dtype=bool)
+    for start in range(0, 1000, 100):
+        clustered[start : start + 5] = True
+    assert kupiec_test(clustered, 0.95).p_value > 0.99
+    assert independence_test(clustered).p_value < 0.001
+    assert conditional_coverage_test(clustered, 0.95).p_value < 0.001
+
+
+def test_combined_statistic_is_the_sum_with_two_degrees_of_freedom():
+    hits = np.random.default_rng(1).random(1000) < 0.07
+    combined = conditional_coverage_test(hits, 0.95)
+    parts = kupiec_test(hits, 0.95).statistic + independence_test(hits).statistic
+    assert combined.statistic == pytest.approx(parts)
+    # A chi-squared variable with two degrees of freedom has tail exp(-x / 2)
+    assert combined.p_value == pytest.approx(np.exp(-parts / 2))
+
+
+@pytest.mark.parametrize(
+    "test",
+    [
+        lambda hits: kupiec_test(hits, 0.95),
+        independence_test,
+        lambda hits: conditional_coverage_test(hits, 0.95),
+    ],
+)
+def test_a_correct_model_is_rejected_about_5_percent_of_the_time(test):
+    samples = np.random.default_rng(2).random((2000, 2500)) < 0.05
+    rejection_rate = np.mean([test(hits).p_value < 0.05 for hits in samples])
+    assert 0.03 < rejection_rate < 0.07
+
+
+def test_no_violations_is_not_evidence_of_clustering():
+    result = independence_test(np.zeros(500, dtype=bool))
+    assert result.statistic == pytest.approx(0)
+    assert result.p_value == pytest.approx(1)
+
+
+def test_independence_needs_two_days():
+    with pytest.raises(ValueError):
+        independence_test([True])
