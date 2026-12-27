@@ -49,7 +49,8 @@ def _mean_above_zero(values, resamples, seed):
 
     Resamples the values after shifting their mean to zero, and compares
     t-statistics rather than means because that copes better with skewed data
-    (Efron and Tibshirani, 1993).
+    (Efron and Tibshirani, 1993). Days are treated as independent, which is
+    true of a correct model, so clustered violations also lower the p-value.
     """
     rng = np.random.default_rng(seed)
     n = len(values)
